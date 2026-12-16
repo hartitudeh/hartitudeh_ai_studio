@@ -40,21 +40,46 @@ export async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>)
   }
 }
 
+function readRuntimeEnv(exactNames: string[], suffixFallback?: string): string | undefined {
+  // Read dynamically through process['env'] so Next.js DefinePlugin does not bake NEXT_PUBLIC_* as undefined at build time
+  const env = process['env'] as Record<string, string | undefined>;
+  for (const name of exactNames) {
+    const val = env[name]?.trim();
+    if (val) return val;
+  }
+  if (suffixFallback) {
+    for (const [k, v] of Object.entries(env)) {
+      if (k.endsWith(suffixFallback) && v?.trim()) {
+        return v.trim();
+      }
+    }
+  }
+  return undefined;
+}
+
 export function getSupabaseUrl(): string | undefined {
-  return process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+  return readRuntimeEnv(['NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_URL'], '_SUPABASE_URL');
 }
 
 export function getSupabaseAnonKey(): string | undefined {
   return (
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_PUBLISHABLE_KEY
+    readRuntimeEnv(
+      [
+        'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+        'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+        'SUPABASE_ANON_KEY',
+        'SUPABASE_PUBLISHABLE_KEY',
+      ],
+      '_SUPABASE_ANON_KEY'
+    ) ?? readRuntimeEnv([], '_SUPABASE_PUBLISHABLE_KEY')
   );
 }
 
 export function getSupabaseServiceKey(): string | undefined {
-  return process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+  return (
+    readRuntimeEnv(['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY'], '_SUPABASE_SERVICE_ROLE_KEY') ??
+    readRuntimeEnv([], '_SUPABASE_SECRET_KEY')
+  );
 }
 
 export function getSupabaseAdmin(): SupabaseClient | null {
