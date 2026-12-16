@@ -13,6 +13,7 @@ import {
   type VideoStyle,
 } from '@hartitudeh/shared';
 import { assembleProjectVideoWithFfmpeg } from './ffmpeg-assembler.ts';
+import { fetchFreeBrollAsset } from './free-broll-engine.ts';
 import { synthesizeAmbientCommercialBedWav } from './free-music-synth.ts';
 import { probeAudioBufferDuration, renderFreeMarketingVideo } from './free-video-engine.ts';
 import { synthesizeFreeNeuralVoice } from './free-voice-engine.ts';
@@ -183,6 +184,7 @@ async function renderFreeMultiSceneStoryboard(params: {
     videoUrl: string;
     audioUrl?: string;
     keepClipAudio?: boolean;
+    preNormalized?: boolean;
     voiceoverText?: string;
     durationSeconds: number;
   }> = [];
@@ -201,65 +203,6 @@ async function renderFreeMultiSceneStoryboard(params: {
       await updateSceneFields(scene.sceneId, { status: 'generating' });
     }
 
-    const useNativePresenterAudio = Boolean(params.presenterVideoUrl && params.usePresenterAudio);
-    let audioUrl: string | undefined;
-    let audioAssetId: string | null = null;
-    let audioDuration = 0;
-
-    if (!useNativePresenterAudio && scene.voiceoverText.trim()) {
-      await updateGenerationJobStatus({
-        jobId: params.generationJobId,
-        status: 'generating_audio',
-        progress: Math.min(82, pctBase + 4),
-      });
-      try {
-        let voiceBuffer: Buffer;
-        if (process.env.ELEVENLABS_API_KEY) {
-          const voiceOut = await providerRegistry.elevenlabs.synthesizeSpeech({
-            providerVoiceId: String(params.providerVoiceId || '21m00Tcm4TlvDq8ikWAM'),
-            text: scene.voiceoverText,
-          });
-          voiceBuffer = voiceOut.audioBuffer;
-        } else {
-          const freeOut = await synthesizeFreeNeuralVoice({
-            text: scene.voiceoverText,
-            voiceId: params.providerVoiceId ? String(params.providerVoiceId) : 'en-NG-EzinneNeural',
-            speakingSpeed: 1.08,
-          });
-          voiceBuffer = freeOut.audioBuffer;
-        }
-        audioDuration = await probeAudioBufferDuration(voiceBuffer);
-        if (localIntermediateOnly) {
-          const tempKey = R2StorageService.buildObjectKey(params.userId, 'tmp-audio', `scene-${scene.sceneNumber}-vo-${Date.now()}.mp3`);
-          const localPath = R2StorageService.getLocalFilePath(tempKey);
-          const fsMod = await import('node:fs/promises');
-          const pathMod = await import('node:path');
-          await fsMod.mkdir(pathMod.dirname(localPath), { recursive: true });
-          await fsMod.writeFile(localPath, voiceBuffer);
-          audioUrl = `/api/v1/media/files/${tempKey.split('/').map(encodeURIComponent).join('/')}`;
-        } else {
-          const audioAsset = await persistMediaAsset({
-            userId: params.userId,
-            projectId: params.projectId,
-            assetType: 'audio',
-            fileName: `scene-${scene.sceneNumber}-vo-${Date.now()}.mp3`,
-            mimeType: 'audio/mpeg',
-            buffer: voiceBuffer,
-            durationSeconds: audioDuration > 0 ? Math.ceil(audioDuration) : undefined,
-          });
-          audioUrl = audioAsset.public_url;
-          audioAssetId = audioAsset.id;
-        }
-      } catch (ttsErr) {
-        console.warn('[free-voice] Voice synthesis error:', ttsErr instanceof Error ? ttsErr.message : ttsErr);
-      }
-    }
-
-    const syncedDuration = Math.min(
-      45,
-      Math.max(4, Math.round(scene.durationSeconds), audioDuration > 0 ? Math.ceil(audioDuration + 0.35) : 4)
-    );
-
     // Extract step badge if title starts with "01 ", "02 ", etc., and make pre-CTA reveal beat a bold impact card
     const stepMatch = scene.title.match(/^(\d{2})\s+(.+)$/);
     const cleanHeadline = stepMatch ? stepMatch[2] : scene.title;
@@ -270,6 +213,65 @@ async function renderFreeMultiSceneStoryboard(params: {
       : idx === 0 || idx === params.scenes.length - 1
       ? 'fullscreen'
       : 'pip';
+
+    const useNativePresenterAudio = Boolean(params.presenterVideoUrl && params.usePresenterAudio);
+    const needVoice = !useNativePresenterAudio && Boolean(scene.voiceoverText.trim());
+    const needBroll = !scene.sourceImageUrl && !isImpactCard && presenterMode !== 'fullscreen';
+
+    // Fetch TTS voiceover and Pixabay B-roll in parallel per scene
+    const [voiceBuffer, preFetchedBroll] = await Promise.all([
+      (async (): Promise<Buffer | undefined> => {
+        if (!needVoice) return undefined;
+        try {
+          if (process.env.ELEVENLABS_API_KEY) {
+            const voiceOut = await providerRegistry.elevenlabs.synthesizeSpeech({
+              providerVoiceId: String(params.providerVoiceId || '21m00Tcm4TlvDq8ikWAM'),
+              text: scene.voiceoverText,
+            });
+            return voiceOut.audioBuffer;
+          }
+          const freeOut = await synthesizeFreeNeuralVoice({
+            text: scene.voiceoverText,
+            voiceId: params.providerVoiceId ? String(params.providerVoiceId) : 'en-NG-EzinneNeural',
+            speakingSpeed: 1.08,
+          });
+          return freeOut.audioBuffer;
+        } catch (ttsErr) {
+          console.warn('[free-voice] Voice synthesis error:', ttsErr instanceof Error ? ttsErr.message : ttsErr);
+          return undefined;
+        }
+      })(),
+      needBroll
+        ? fetchFreeBrollAsset({
+            query: scene.visualPrompt,
+            aspectRatio: params.aspectRatio,
+            usedUrls: usedBrollUrls,
+            allowPollinationsFallback: idx === 0,
+          }).catch(() => null)
+        : Promise.resolve(undefined),
+    ]);
+
+    const audioDuration = voiceBuffer ? await probeAudioBufferDuration(voiceBuffer) : 0;
+    const syncedDuration = Math.min(
+      45,
+      Math.max(4, Math.round(scene.durationSeconds), audioDuration > 0 ? Math.ceil(audioDuration + 0.35) : 4)
+    );
+
+    let audioUrl: string | undefined;
+    let audioAssetId: string | null = null;
+    if (voiceBuffer && !localIntermediateOnly && useNativePresenterAudio) {
+      const audioAsset = await persistMediaAsset({
+        userId: params.userId,
+        projectId: params.projectId,
+        assetType: 'audio',
+        fileName: `scene-${scene.sceneNumber}-vo-${Date.now()}.mp3`,
+        mimeType: 'audio/mpeg',
+        buffer: voiceBuffer,
+        durationSeconds: audioDuration > 0 ? Math.ceil(audioDuration) : undefined,
+      });
+      audioUrl = audioAsset.public_url;
+      audioAssetId = audioAsset.id;
+    }
 
     const rendered = await renderFreeMarketingVideo({
       prompt: scene.visualPrompt,
@@ -284,9 +286,11 @@ async function renderFreeMultiSceneStoryboard(params: {
       presenterVideoUrl: params.presenterVideoUrl,
       presenterMode,
       presenterStartSeconds: presenterCursorSeconds,
+      audioBuffer: voiceBuffer,
       minAudioDurationSeconds: audioDuration,
       cameraMovement: scene.cameraMovement,
       usedBrollUrls,
+      preFetchedStockMedia: preFetchedBroll,
       allowPollinationsFallback: idx === 0,
       suppressFooter: true,
       preset: sceneEncoderPreset,
@@ -333,6 +337,7 @@ async function renderFreeMultiSceneStoryboard(params: {
       videoUrl: sceneVideoUrl,
       audioUrl,
       keepClipAudio: useNativePresenterAudio,
+      preNormalized: !useNativePresenterAudio,
       voiceoverText: useNativePresenterAudio ? undefined : scene.voiceoverText,
       durationSeconds: rendered.durationSeconds,
     });
@@ -357,6 +362,12 @@ async function renderFreeMultiSceneStoryboard(params: {
     musicVolume: 0.14,
     voiceVolume: 1.5,
     includeCaptions: params.includeCaptions ?? true,
+  });
+
+  await updateGenerationJobStatus({
+    jobId: params.generationJobId,
+    status: 'rendering',
+    progress: 94,
   });
 
   const finalAsset = await persistMediaAsset({

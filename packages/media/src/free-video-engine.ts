@@ -223,13 +223,13 @@ function buildZoompanFilter(params: {
 
   switch (cameraMovement) {
     case 'zoom_out':
-      return `scale=${scaleW}:${scaleH},zoompan=z='max(1.12-on*0.0012,1.0)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},format=yuv420p`;
+      return `scale=${scaleW}:${scaleH},zoompan=z='max(1.12-on*0.0012,1.0)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},setsar=1,format=yuv420p`;
     case 'pan_left':
-      return `scale=${scaleW}:${scaleH},zoompan=z='1.10':x='max(0,(iw-iw/zoom)*(1-on/${Math.max(1, totalFrames)}))':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},format=yuv420p`;
+      return `scale=${scaleW}:${scaleH},zoompan=z='1.10':x='max(0,(iw-iw/zoom)*(1-on/${Math.max(1, totalFrames)}))':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},setsar=1,format=yuv420p`;
     case 'pan_right':
-      return `scale=${scaleW}:${scaleH},zoompan=z='1.10':x='min(iw-iw/zoom,(iw-iw/zoom)*(on/${Math.max(1, totalFrames)}))':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},format=yuv420p`;
+      return `scale=${scaleW}:${scaleH},zoompan=z='1.10':x='min(iw-iw/zoom,(iw-iw/zoom)*(on/${Math.max(1, totalFrames)}))':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},setsar=1,format=yuv420p`;
     default:
-      return `scale=${scaleW}:${scaleH},zoompan=z='min(zoom+0.0012,1.14)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},format=yuv420p`;
+      return `scale=${scaleW}:${scaleH},zoompan=z='min(zoom+0.0012,1.14)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${width}x${height}:fps=${fps},setsar=1,format=yuv420p`;
   }
 }
 
@@ -402,6 +402,7 @@ export async function renderFreeMarketingVideo(params: {
   minAudioDurationSeconds?: number;
   cameraMovement?: string;
   usedBrollUrls?: Set<string>;
+  preFetchedStockMedia?: StockMediaResult | null;
   allowPollinationsFallback?: boolean;
   suppressFooter?: boolean;
   preset?: 'ultrafast' | 'superfast' | 'veryfast';
@@ -435,12 +436,15 @@ export async function renderFreeMarketingVideo(params: {
     }
 
     if (!userImageBuffer && !params.isImpactCard && presenterMode !== 'fullscreen') {
-      stockMedia = await fetchFreeBrollAsset({
-        query: params.prompt,
-        aspectRatio: params.aspectRatio,
-        usedUrls: params.usedBrollUrls,
-        allowPollinationsFallback: params.allowPollinationsFallback,
-      });
+      stockMedia =
+        params.preFetchedStockMedia !== undefined
+          ? params.preFetchedStockMedia
+          : await fetchFreeBrollAsset({
+              query: params.prompt,
+              aspectRatio: params.aspectRatio,
+              usedUrls: params.usedBrollUrls,
+              allowPollinationsFallback: params.allowPollinationsFallback,
+            });
     }
 
     const brollSource =
@@ -488,8 +492,12 @@ export async function renderFreeMarketingVideo(params: {
           '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
           '-c:v', 'libx264',
           '-preset', encoderPreset,
+          '-pix_fmt', 'yuv420p',
+          '-video_track_timescale', '24000',
           '-c:a', 'aac',
           '-b:a', '192k',
+          '-ar', '44100',
+          '-ac', '2',
           '-t', String(duration),
           '-movflags', '+faststart',
           outPath,
@@ -547,7 +555,12 @@ export async function renderFreeMarketingVideo(params: {
             '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
             '-c:v', 'libx264',
             '-preset', encoderPreset,
+            '-pix_fmt', 'yuv420p',
+            '-video_track_timescale', '24000',
             '-c:a', 'aac',
+            '-b:a', '192k',
+            '-ar', '44100',
+            '-ac', '2',
             '-b:a', '192k',
             '-t', String(duration),
             '-movflags', '+faststart',
@@ -565,7 +578,12 @@ export async function renderFreeMarketingVideo(params: {
             '-map', '2:a?',
             '-c:v', 'libx264',
             '-preset', encoderPreset,
+            '-pix_fmt', 'yuv420p',
+            '-video_track_timescale', '24000',
             '-c:a', 'aac',
+            '-b:a', '192k',
+            '-ar', '44100',
+            '-ac', '2',
             '-t', String(duration),
             '-movflags', '+faststart',
             outPath,
@@ -587,7 +605,12 @@ export async function renderFreeMarketingVideo(params: {
             '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
             '-c:v', 'libx264',
             '-preset', encoderPreset,
+            '-pix_fmt', 'yuv420p',
+            '-video_track_timescale', '24000',
             '-c:a', 'aac',
+            '-b:a', '192k',
+            '-ar', '44100',
+            '-ac', '2',
             '-b:a', '192k',
             '-t', String(duration),
             '-movflags', '+faststart',
@@ -604,7 +627,12 @@ export async function renderFreeMarketingVideo(params: {
             '-map', '2:a:0',
             '-c:v', 'libx264',
             '-preset', encoderPreset,
+            '-pix_fmt', 'yuv420p',
+            '-video_track_timescale', '24000',
             '-c:a', 'aac',
+            '-b:a', '192k',
+            '-ar', '44100',
+            '-ac', '2',
             '-t', String(duration),
             '-movflags', '+faststart',
             outPath,
@@ -646,8 +674,12 @@ export async function renderFreeMarketingVideo(params: {
           '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
           '-c:v', 'libx264',
           '-preset', encoderPreset,
+          '-pix_fmt', 'yuv420p',
+          '-video_track_timescale', '24000',
           '-c:a', 'aac',
           '-b:a', '192k',
+          '-ar', '44100',
+          '-ac', '2',
           '-t', String(duration),
           '-movflags', '+faststart',
           outPath,

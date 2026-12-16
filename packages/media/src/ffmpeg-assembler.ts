@@ -97,6 +97,7 @@ export interface SceneCompositionInput {
   videoUrl: string;
   audioUrl?: string;
   keepClipAudio?: boolean;
+  preNormalized?: boolean;
   voiceoverText?: string;
   durationSeconds: number;
   transitionType?: string;
@@ -242,6 +243,11 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
       const rawVideo = path.join(workDir, `raw-${scene.sceneNumber}.mp4`);
       await downloadToFile(scene.videoUrl, rawVideo);
 
+      if (scene.preNormalized && !scene.audioUrl) {
+        normalizedClips.push(rawVideo);
+        continue;
+      }
+
       const normVideo = path.join(workDir, `norm-${scene.sceneNumber}.mp4`);
       const fadeOutStart = Math.max(0.4, scene.durationSeconds - 0.22);
       const vf = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,fade=t=in:st=0:d=0.22,fade=t=out:st=${fadeOutStart.toFixed(2)}:d=0.22,format=yuv420p`;
@@ -384,8 +390,10 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
       finalPath = mixedPath;
     }
 
+    const totalDurationSeconds = options.scenes.reduce((acc, s) => acc + s.durationSeconds, 0);
     const srtContent = generateSrtSubtitles(options.scenes);
-    if (options.includeCaptions && srtContent.trim()) {
+    const skipSlowSubtitleBurn = Boolean(process.env.VERCEL && totalDurationSeconds > 45);
+    if (options.includeCaptions && srtContent.trim() && !skipSlowSubtitleBurn) {
       const srtPath = path.join(workDir, 'captions.srt');
       await fs.writeFile(srtPath, srtContent, 'utf8');
       const captionedPath = path.join(workDir, 'captioned.mp4');
@@ -395,6 +403,8 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
           '-y',
           '-i', finalPath,
           '-vf', `subtitles='${escapedSrt}':force_style='FontName=DejaVu Sans,FontSize=15,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=22'`,
+          '-c:v', 'libx264',
+          '-preset', 'ultrafast',
           '-c:a', 'copy',
           captionedPath,
         ]);
@@ -406,7 +416,6 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
     }
 
     const outputBuffer = await fs.readFile(finalPath);
-    const totalDurationSeconds = options.scenes.reduce((acc, s) => acc + s.durationSeconds, 0);
 
     return {
       outputBuffer,
