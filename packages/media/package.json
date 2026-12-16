@@ -1,0 +1,28 @@
+{
+  "name": "@hartitudeh/media",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.758.0",
+    "@aws-sdk/s3-request-presigner": "^3.758.0",
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@hartitudeh/ai-adapters": "*",
+    "@hartitudeh/db": "*",
+    "@hartitudeh/shared": "*",
+    "msedge-tts": "^2.1.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}
