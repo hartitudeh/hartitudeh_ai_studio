@@ -104,6 +104,20 @@ export async function dispatchPaidGenerationJob(params: {
     reservedCredits: creditsToReserve,
   };
 
+  const isServerlessWithoutRedis = Boolean(process.env.VERCEL && !process.env.REDIS_URL);
+  if (isServerlessWithoutRedis) {
+    const runJob = () =>
+      processGenerationJob(queuePayload).catch((err) => {
+        console.error('[in-process-job-error]', err);
+      });
+    try {
+      after(runJob);
+    } catch {
+      void runJob();
+    }
+    return { job, pricing };
+  }
+
   try {
     if (params.jobType === 'render_export' && params.projectId) {
       await enqueueRenderJob({

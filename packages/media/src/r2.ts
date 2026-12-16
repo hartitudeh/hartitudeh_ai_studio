@@ -122,15 +122,34 @@ export const R2StorageService = {
     if (!this.isConfigured()) {
       if (this.isSupabaseStorageEnabled()) {
         const sb = await ensureSupabaseBucket();
-        const { error } = await sb.storage.from(SUPABASE_BUCKET).upload(params.key, params.body, {
-          contentType: params.contentType,
-          upsert: true,
-        });
-        if (error) {
-          throw new Error(`Supabase storage upload failed: ${error.message}`);
+        const maxAttempts = 4;
+        let lastErr: Error | null = null;
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            const { error } = await sb.storage.from(SUPABASE_BUCKET).upload(params.key, params.body, {
+              contentType: params.contentType,
+              upsert: true,
+            });
+            if (!error) {
+              // Cache locally in /tmp when writable so same-container assembly avoids remote re-download
+              const localCopy = this.getLocalFilePath(params.key);
+              await fs.mkdir(path.dirname(localCopy), { recursive: true }).catch(() => undefined);
+              await fs.writeFile(localCopy, params.body).catch(() => undefined);
+              const { data } = sb.storage.from(SUPABASE_BUCKET).getPublicUrl(params.key);
+              return { key: params.key, url: data.publicUrl };
+            }
+            lastErr = new Error(`Supabase storage upload failed: ${error.message}`);
+            const retryable = /520|502|503|504|500|timeout|network|fetch|reset|econn/i.test(error.message);
+            if (!retryable || attempt === maxAttempts) break;
+          } catch (err) {
+            lastErr = err instanceof Error ? err : new Error(String(err));
+            if (attempt === maxAttempts) break;
+          }
+          await new Promise((r) => setTimeout(r, 600 * attempt));
         }
-        const { data } = sb.storage.from(SUPABASE_BUCKET).getPublicUrl(params.key);
-        return { key: params.key, url: data.publicUrl };
+
+        throw lastErr ?? new Error('Supabase storage upload failed.');
       }
 
       const dest = this.getLocalFilePath(params.key);

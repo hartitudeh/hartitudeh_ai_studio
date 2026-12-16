@@ -180,12 +180,22 @@ export function generateSrtSubtitles(scenes: SceneCompositionInput[]): string {
 }
 
 async function downloadToFile(url: string, destPath: string): Promise<void> {
+  const { R2StorageService } = await import('./r2.ts');
   if (url.startsWith('/api/v1/media/files/')) {
-    const { R2StorageService } = await import('./r2.ts');
     const relKey = decodeURIComponent(url.replace('/api/v1/media/files/', ''));
     const localPath = R2StorageService.getLocalFilePath(relKey);
     await fs.copyFile(localPath, destPath);
     return;
+  }
+  const supaMarker = `/storage/v1/object/public/${process.env.SUPABASE_STORAGE_BUCKET || 'hartitudeh-media'}/`;
+  const markerIdx = url.indexOf(supaMarker);
+  if (markerIdx !== -1) {
+    const relKey = decodeURIComponent(url.slice(markerIdx + supaMarker.length));
+    const localPath = R2StorageService.getLocalFilePath(relKey);
+    if (fsSync.existsSync(localPath)) {
+      await fs.copyFile(localPath, destPath);
+      return;
+    }
   }
   const res = await fetch(url);
   if (!res.ok) {
@@ -249,7 +259,7 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
           '-vf', vf,
           '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
           '-c:v', 'libx264',
-          '-preset', 'fast',
+          '-preset', 'ultrafast',
           '-c:a', 'aac',
           '-b:a', '192k',
           '-t', String(scene.durationSeconds),
@@ -268,7 +278,7 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
           '-vf', vf,
           '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo',
           '-c:v', 'libx264',
-          '-preset', 'fast',
+          '-preset', 'ultrafast',
           '-c:a', 'aac',
           '-b:a', '192k',
           '-t', String(scene.durationSeconds),
@@ -283,7 +293,7 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
             '-map', '1:a:0',
             '-vf', vf,
             '-c:v', 'libx264',
-            '-preset', 'fast',
+            '-preset', 'ultrafast',
             '-c:a', 'aac',
             '-b:a', '192k',
             '-t', String(scene.durationSeconds),
@@ -301,7 +311,7 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
           '-map', '1:a:0',
           '-vf', vf,
           '-c:v', 'libx264',
-          '-preset', 'fast',
+          '-preset', 'ultrafast',
           '-c:a', 'aac',
           '-b:a', '192k',
           '-t', String(scene.durationSeconds),
@@ -319,16 +329,29 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
     await fs.writeFile(concatListPath, concatContent, 'utf8');
 
     const assembledPath = path.join(workDir, 'assembled.mp4');
-    await runFfmpeg([
-      '-y',
-      '-f', 'concat',
-      '-safe', '0',
-      '-i', concatListPath,
-      '-c:v', 'libx264',
-      '-c:a', 'aac',
-      '-movflags', '+faststart',
-      assembledPath,
-    ]);
+    try {
+      await runFfmpeg([
+        '-y',
+        '-f', 'concat',
+        '-safe', '0',
+        '-i', concatListPath,
+        '-c', 'copy',
+        '-movflags', '+faststart',
+        assembledPath,
+      ]);
+    } catch {
+      await runFfmpeg([
+        '-y',
+        '-f', 'concat',
+        '-safe', '0',
+        '-i', concatListPath,
+        '-c:v', 'libx264',
+        '-preset', 'ultrafast',
+        '-c:a', 'aac',
+        '-movflags', '+faststart',
+        assembledPath,
+      ]);
+    }
 
     let finalPath = assembledPath;
 

@@ -1,12 +1,63 @@
 import { spawn } from 'node:child_process';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import sharp from 'sharp';
+import { fileURLToPath } from 'node:url';
 import type { AspectRatio, VideoResolution, VideoStyle } from '@hartitudeh/shared';
 import { resolveFfmpegPath } from './ffmpeg-assembler.ts';
 import { fetchFreeBrollAsset, type StockMediaResult } from './free-broll-engine.ts';
-import { R2StorageService } from './r2.ts';
+import { findMonorepoRoot, R2StorageService } from './r2.ts';
+
+let sharpPromise: Promise<typeof import('sharp')> | null = null;
+let fontConfigInitialized = false;
+
+function ensureLinuxFontConfig(): void {
+  if (fontConfigInitialized) return;
+  fontConfigInitialized = true;
+  if (process.platform !== 'linux' || fsSync.existsSync('/etc/fonts/fonts.conf')) {
+    return;
+  }
+
+  const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = findMonorepoRoot();
+  const fontCandidates = [
+    path.resolve(moduleDir, '../assets/fonts/NotoSans-Regular.ttf'),
+    path.join(root, 'packages', 'media', 'assets', 'fonts', 'NotoSans-Regular.ttf'),
+    path.join(process.cwd(), 'packages', 'media', 'assets', 'fonts', 'NotoSans-Regular.ttf'),
+    '/var/task/packages/media/assets/fonts/NotoSans-Regular.ttf',
+  ];
+  const fontFile = fontCandidates.find((p) => fsSync.existsSync(p));
+  if (!fontFile) return;
+
+  try {
+    const fcDir = path.join(os.tmpdir(), 'hartitudeh-fontconfig');
+    fsSync.mkdirSync(fcDir, { recursive: true });
+    const confPath = path.join(fcDir, 'fonts.conf');
+    const fontDir = path.dirname(fontFile);
+    const confXml = `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <dir>${fontDir}</dir>
+  <cachedir>${path.join(fcDir, 'cache')}</cachedir>
+  <config></config>
+</fontconfig>\n`;
+    fsSync.writeFileSync(confPath, confXml, 'utf8');
+    process.env.FONTCONFIG_FILE = confPath;
+    process.env.FONTCONFIG_PATH = fcDir;
+  } catch {
+    // Non-fatal fallback
+  }
+}
+
+async function getSharp(): Promise<typeof import('sharp')['default']> {
+  ensureLinuxFontConfig();
+  if (!sharpPromise) {
+    sharpPromise = import('sharp');
+  }
+  const mod = await sharpPromise;
+  return mod.default;
+}
 
 function getDimensions(aspectRatio: AspectRatio, resolution: VideoResolution): { width: number; height: number } {
   const scale = resolution === '4k' ? 1.5 : resolution === '720p' ? 0.6667 : 1;
@@ -218,7 +269,7 @@ function buildEditorialOverlaySvg(params: {
       motif === 'cta'
         ? `
         <rect x="${Math.round(width * 0.5 - width * 0.16)}" y="${Math.round(height * 0.67)}" width="${Math.round(width * 0.32)}" height="${Math.round(height * 0.09)}" rx="${Math.round(height * 0.045)}" fill="#f59e0b" />
-        <text x="50%" y="${Math.round(height * 0.67 + height * 0.056)}" text-anchor="middle" fill="#111827" font-family="Segoe UI, Arial, sans-serif" font-size="${Math.round(height * 0.029)}" font-weight="900">Get Started Today →</text>
+        <text x="50%" y="${Math.round(height * 0.67 + height * 0.056)}" text-anchor="middle" fill="#111827" font-family="Noto Sans, Segoe UI, Arial, sans-serif" font-size="${Math.round(height * 0.029)}" font-weight="900">Get Started Today →</text>
       `
         : '';
 
@@ -231,14 +282,14 @@ function buildEditorialOverlaySvg(params: {
           </radialGradient>
         </defs>
         <rect width="${width}" height="${height}" fill="url(#impBg)" />
-        <text x="50%" y="${Math.round(height * 0.31)}" text-anchor="middle" fill="#fde68a" font-family="Georgia, Times New Roman, serif" font-style="italic" font-size="${subSize}" font-weight="600">${escapeXml(eyebrow)}</text>
+        <text x="50%" y="${Math.round(height * 0.31)}" text-anchor="middle" fill="#fde68a" font-family="Noto Sans, Georgia, serif" font-style="italic" font-size="${subSize}" font-weight="600">${escapeXml(eyebrow)}</text>
         ${leadLines
           .map(
             (ln, idx) =>
-              `<text x="50%" y="${baseTitleY + idx * Math.round(titleSize * 1.08)}" text-anchor="middle" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="${titleSize}" font-weight="900" letter-spacing="-1">${escapeXml(ln)}</text>`
+              `<text x="50%" y="${baseTitleY + idx * Math.round(titleSize * 1.08)}" text-anchor="middle" fill="#ffffff" font-family="Noto Sans, Segoe UI, Arial, sans-serif" font-size="${titleSize}" font-weight="900" letter-spacing="-1">${escapeXml(ln)}</text>`
           )
           .join('\n')}
-        <text x="50%" y="${baseTitleY + leadLines.length * Math.round(titleSize * 1.08)}" text-anchor="middle" fill="#fbbf24" font-family="Georgia, Times New Roman, serif" font-style="italic" font-size="${Math.round(titleSize * 0.86)}" font-weight="700">${escapeXml(accent)}</text>
+        <text x="50%" y="${baseTitleY + leadLines.length * Math.round(titleSize * 1.08)}" text-anchor="middle" fill="#fbbf24" font-family="Noto Sans, Georgia, serif" font-style="italic" font-size="${Math.round(titleSize * 0.86)}" font-weight="700">${escapeXml(accent)}</text>
         ${ctaPill}
       </svg>
     `;
@@ -252,18 +303,18 @@ function buildEditorialOverlaySvg(params: {
   const startY = Math.round(height * 0.44);
 
   const stepMarkup = stepLabel
-    ? `<text x="${leftX}" y="${startY - Math.round(titleSize * 1.05)}" fill="#f59e0b" font-family="Georgia, Times New Roman, serif" font-style="italic" font-size="${Math.round(titleSize * 0.62)}" font-weight="700">${escapeXml(stepLabel)}</text>`
+    ? `<text x="${leftX}" y="${startY - Math.round(titleSize * 1.05)}" fill="#f59e0b" font-family="Noto Sans, Georgia, serif" font-style="italic" font-size="${Math.round(titleSize * 0.62)}" font-weight="700">${escapeXml(stepLabel)}</text>`
     : '';
 
   const leadSvg = leadLines
     .map(
       (ln, idx) =>
-        `<text x="${leftX}" y="${startY + idx * lineH}" fill="#ffffff" font-family="Segoe UI, Arial, sans-serif" font-size="${titleSize}" font-weight="800">${escapeXml(ln)}</text>`
+        `<text x="${leftX}" y="${startY + idx * lineH}" fill="#ffffff" font-family="Noto Sans, Segoe UI, Arial, sans-serif" font-size="${titleSize}" font-weight="800">${escapeXml(ln)}</text>`
     )
     .join('\n');
 
   const accentY = startY + leadLines.length * lineH;
-  const accentSvg = `<text x="${leftX}" y="${accentY}" fill="#fbbf24" font-family="Georgia, Times New Roman, serif" font-style="italic" font-size="${Math.round(titleSize * 1.04)}" font-weight="700">${escapeXml(accent)}</text>`;
+  const accentSvg = `<text x="${leftX}" y="${accentY}" fill="#fbbf24" font-family="Noto Sans, Georgia, serif" font-style="italic" font-size="${Math.round(titleSize * 1.04)}" font-weight="700">${escapeXml(accent)}</text>`;
 
   // Optional clean currency badges when multi-currency beat plays
   const currencyStrip =
@@ -275,7 +326,7 @@ function buildEditorialOverlaySvg(params: {
             const pw = Math.round(width * 0.095);
             return `
               <rect x="${px}" y="${py}" width="${pw}" height="38" rx="10" fill="#090d16" fill-opacity="0.78" stroke="#f59e0b" stroke-opacity="0.75" stroke-width="1.5" />
-              <text x="${px + Math.round(pw / 2)}" y="${py + 25}" text-anchor="middle" fill="#fde68a" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="800">${code}</text>
+              <text x="${px + Math.round(pw / 2)}" y="${py + 25}" text-anchor="middle" fill="#fde68a" font-family="Noto Sans, Segoe UI, Arial, sans-serif" font-size="16" font-weight="800">${code}</text>
             `;
           })
           .join('\n')
@@ -285,7 +336,7 @@ function buildEditorialOverlaySvg(params: {
     motif === 'cta'
       ? `
         <rect x="${leftX}" y="${accentY + Math.round(height * 0.055)}" width="${Math.round(width * 0.24)}" height="50" rx="25" fill="#f59e0b" />
-        <text x="${leftX + Math.round(width * 0.12)}" y="${accentY + Math.round(height * 0.055) + 32}" text-anchor="middle" fill="#111827" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="900">Get Started Now →</text>
+        <text x="${leftX + Math.round(width * 0.12)}" y="${accentY + Math.round(height * 0.055) + 32}" text-anchor="middle" fill="#111827" font-family="Noto Sans, Segoe UI, Arial, sans-serif" font-size="20" font-weight="900">Get Started Now →</text>
       `
       : '';
 
@@ -330,6 +381,7 @@ async function createRoundedMaskPng(destPath: string, w: number, h: number, radi
       <rect x="0" y="0" width="${w}" height="${h}" rx="${radius}" ry="${radius}" fill="#ffffff" />
     </svg>
   `;
+  const sharp = await getSharp();
   await sharp(Buffer.from(maskSvg)).grayscale().png().toFile(destPath);
 }
 
@@ -352,7 +404,10 @@ export async function renderFreeMarketingVideo(params: {
   usedBrollUrls?: Set<string>;
   allowPollinationsFallback?: boolean;
   suppressFooter?: boolean;
+  preset?: 'ultrafast' | 'superfast' | 'veryfast';
 }): Promise<{ videoBuffer: Buffer; durationSeconds: number; brollSource: string }> {
+  const sharp = await getSharp();
+  const encoderPreset = params.preset ?? 'veryfast';
   const { width, height } = getDimensions(params.aspectRatio, params.resolution);
 
   let audioDuration = params.minAudioDurationSeconds ?? 0;
@@ -432,7 +487,7 @@ export async function renderFreeMarketingVideo(params: {
           '-map', '2:a:0',
           '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
           '-c:v', 'libx264',
-          '-preset', 'veryfast',
+          '-preset', encoderPreset,
           '-c:a', 'aac',
           '-b:a', '192k',
           '-t', String(duration),
@@ -450,7 +505,7 @@ export async function renderFreeMarketingVideo(params: {
           '-map', '[vout]',
           '-map', '0:a?',
           '-c:v', 'libx264',
-          '-preset', 'veryfast',
+          '-preset', encoderPreset,
           '-c:a', 'aac',
           '-t', String(duration),
           '-movflags', '+faststart',
@@ -491,7 +546,7 @@ export async function renderFreeMarketingVideo(params: {
             '-map', '4:a:0',
             '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
             '-c:v', 'libx264',
-            '-preset', 'veryfast',
+            '-preset', encoderPreset,
             '-c:a', 'aac',
             '-b:a', '192k',
             '-t', String(duration),
@@ -509,7 +564,7 @@ export async function renderFreeMarketingVideo(params: {
             '-map', '[vout]',
             '-map', '2:a?',
             '-c:v', 'libx264',
-            '-preset', 'veryfast',
+            '-preset', encoderPreset,
             '-c:a', 'aac',
             '-t', String(duration),
             '-movflags', '+faststart',
@@ -531,7 +586,7 @@ export async function renderFreeMarketingVideo(params: {
             '-map', '2:a:0',
             '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
             '-c:v', 'libx264',
-            '-preset', 'veryfast',
+            '-preset', encoderPreset,
             '-c:a', 'aac',
             '-b:a', '192k',
             '-t', String(duration),
@@ -548,7 +603,7 @@ export async function renderFreeMarketingVideo(params: {
             '-map', '[vout]',
             '-map', '2:a:0',
             '-c:v', 'libx264',
-            '-preset', 'veryfast',
+            '-preset', encoderPreset,
             '-c:a', 'aac',
             '-t', String(duration),
             '-movflags', '+faststart',
@@ -590,7 +645,7 @@ export async function renderFreeMarketingVideo(params: {
           '-vf', vf,
           '-af', 'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad',
           '-c:v', 'libx264',
-          '-preset', 'veryfast',
+          '-preset', encoderPreset,
           '-c:a', 'aac',
           '-b:a', '192k',
           '-t', String(duration),
@@ -608,7 +663,7 @@ export async function renderFreeMarketingVideo(params: {
           '-map', '1:a:0',
           '-vf', vf,
           '-c:v', 'libx264',
-          '-preset', 'veryfast',
+          '-preset', encoderPreset,
           '-c:a', 'aac',
           '-t', String(duration),
           '-movflags', '+faststart',

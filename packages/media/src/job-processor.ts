@@ -169,6 +169,13 @@ async function renderFreeMultiSceneStoryboard(params: {
   totalDurationSeconds: number;
   brollSources: string[];
 }> {
+  const localIntermediateOnly = R2StorageService.isSupabaseStorageEnabled() && params.scenes.length > 6;
+  const effectiveResolution: VideoResolution =
+    process.env.VERCEL && params.scenes.length > 10 && params.resolution !== '720p'
+      ? '720p'
+      : params.resolution;
+  const sceneEncoderPreset = params.scenes.length > 8 ? 'ultrafast' : 'veryfast';
+
   const usedBrollUrls = new Set<string>();
   const brollSources: string[] = [];
   const assembledInputs: Array<{
@@ -222,17 +229,27 @@ async function renderFreeMultiSceneStoryboard(params: {
           voiceBuffer = freeOut.audioBuffer;
         }
         audioDuration = await probeAudioBufferDuration(voiceBuffer);
-        const audioAsset = await persistMediaAsset({
-          userId: params.userId,
-          projectId: params.projectId,
-          assetType: 'audio',
-          fileName: `scene-${scene.sceneNumber}-vo-${Date.now()}.mp3`,
-          mimeType: 'audio/mpeg',
-          buffer: voiceBuffer,
-          durationSeconds: audioDuration > 0 ? Math.ceil(audioDuration) : undefined,
-        });
-        audioUrl = audioAsset.public_url;
-        audioAssetId = audioAsset.id;
+        if (localIntermediateOnly) {
+          const tempKey = R2StorageService.buildObjectKey(params.userId, 'tmp-audio', `scene-${scene.sceneNumber}-vo-${Date.now()}.mp3`);
+          const localPath = R2StorageService.getLocalFilePath(tempKey);
+          const fsMod = await import('node:fs/promises');
+          const pathMod = await import('node:path');
+          await fsMod.mkdir(pathMod.dirname(localPath), { recursive: true });
+          await fsMod.writeFile(localPath, voiceBuffer);
+          audioUrl = `/api/v1/media/files/${tempKey.split('/').map(encodeURIComponent).join('/')}`;
+        } else {
+          const audioAsset = await persistMediaAsset({
+            userId: params.userId,
+            projectId: params.projectId,
+            assetType: 'audio',
+            fileName: `scene-${scene.sceneNumber}-vo-${Date.now()}.mp3`,
+            mimeType: 'audio/mpeg',
+            buffer: voiceBuffer,
+            durationSeconds: audioDuration > 0 ? Math.ceil(audioDuration) : undefined,
+          });
+          audioUrl = audioAsset.public_url;
+          audioAssetId = audioAsset.id;
+        }
       } catch (ttsErr) {
         console.warn('[free-voice] Voice synthesis error:', ttsErr instanceof Error ? ttsErr.message : ttsErr);
       }
@@ -261,7 +278,7 @@ async function renderFreeMultiSceneStoryboard(params: {
       isImpactCard,
       style: params.style,
       aspectRatio: params.aspectRatio,
-      resolution: params.resolution,
+      resolution: effectiveResolution,
       durationSeconds: syncedDuration,
       sourceImageUrl: scene.sourceImageUrl,
       presenterVideoUrl: params.presenterVideoUrl,
@@ -272,32 +289,48 @@ async function renderFreeMultiSceneStoryboard(params: {
       usedBrollUrls,
       allowPollinationsFallback: idx === 0,
       suppressFooter: true,
+      preset: sceneEncoderPreset,
     });
 
     presenterCursorSeconds += rendered.durationSeconds;
     brollSources.push(rendered.brollSource);
 
-    const videoAsset = await persistMediaAsset({
-      userId: params.userId,
-      projectId: params.projectId,
-      assetType: 'video',
-      fileName: `scene-${scene.sceneNumber}-${Date.now()}.mp4`,
-      mimeType: 'video/mp4',
-      buffer: rendered.videoBuffer,
-      durationSeconds: rendered.durationSeconds,
-    });
-
-    if (scene.sceneId) {
-      await updateSceneFields(scene.sceneId, {
-        video_asset_id: videoAsset.id,
-        ...(audioAssetId ? { audio_asset_id: audioAssetId } : {}),
-        status: 'completed',
+    let sceneVideoUrl: string;
+    if (localIntermediateOnly) {
+      const tempKey = R2StorageService.buildObjectKey(params.userId, 'tmp-video', `scene-${scene.sceneNumber}-${Date.now()}.mp4`);
+      const localPath = R2StorageService.getLocalFilePath(tempKey);
+      const fsMod = await import('node:fs/promises');
+      const pathMod = await import('node:path');
+      await fsMod.mkdir(pathMod.dirname(localPath), { recursive: true });
+      await fsMod.writeFile(localPath, rendered.videoBuffer);
+      sceneVideoUrl = `/api/v1/media/files/${tempKey.split('/').map(encodeURIComponent).join('/')}`;
+      if (scene.sceneId) {
+        await updateSceneFields(scene.sceneId, { status: 'completed' });
+      }
+    } else {
+      const videoAsset = await persistMediaAsset({
+        userId: params.userId,
+        projectId: params.projectId,
+        assetType: 'video',
+        fileName: `scene-${scene.sceneNumber}-${Date.now()}.mp4`,
+        mimeType: 'video/mp4',
+        buffer: rendered.videoBuffer,
+        durationSeconds: rendered.durationSeconds,
       });
+      sceneVideoUrl = videoAsset.public_url;
+
+      if (scene.sceneId) {
+        await updateSceneFields(scene.sceneId, {
+          video_asset_id: videoAsset.id,
+          ...(audioAssetId ? { audio_asset_id: audioAssetId } : {}),
+          status: 'completed',
+        });
+      }
     }
 
     assembledInputs.push({
       sceneNumber: scene.sceneNumber,
-      videoUrl: videoAsset.public_url,
+      videoUrl: sceneVideoUrl,
       audioUrl,
       keepClipAudio: useNativePresenterAudio,
       voiceoverText: useNativePresenterAudio ? undefined : scene.voiceoverText,
@@ -318,7 +351,7 @@ async function renderFreeMultiSceneStoryboard(params: {
   const assembled = await assembleProjectVideoWithFfmpeg({
     projectId: params.projectId ?? params.generationJobId,
     aspectRatio: params.aspectRatio,
-    resolution: params.resolution,
+    resolution: effectiveResolution,
     scenes: assembledInputs,
     backgroundMusicBuffer: ambientBed,
     musicVolume: 0.14,

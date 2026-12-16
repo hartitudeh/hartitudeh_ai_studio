@@ -26,30 +26,37 @@ const nextConfig: NextConfig = {
     '/api/v1/storyboards/generate': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
+      '../../packages/media/assets/**/*',
     ],
     '/api/v1/videos/**/*': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
+      '../../packages/media/assets/**/*',
     ],
     '/api/v1/director/generate': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
+      '../../packages/media/assets/**/*',
     ],
     '/api/v1/product-ads/generate': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
+      '../../packages/media/assets/**/*',
     ],
     '/api/v1/scenes/**/*': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
+      '../../packages/media/assets/**/*',
     ],
     '/api/v1/render': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
+      '../../packages/media/assets/**/*',
     ],
     '/api/v1/talking-photo/generate': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
+      '../../packages/media/assets/**/*',
     ],
   },
   serverExternalPackages: [
