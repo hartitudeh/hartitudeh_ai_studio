@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { PublicFooter, PublicNavbar } from '@/components/public-chrome';
 import { Badge, Button, Card } from '@/components/ui/primitives';
 
@@ -11,7 +11,7 @@ export default function FreeAccessPage() {
       <main className="flex-1 mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-16">
         <div className="text-center">
           <Badge variant="success">
-            <Sparkles className="h-3.5 w-3.5" /> 100% Free Forever
+            <CheckCircle2 className="h-3.5 w-3.5" /> 100% Free Forever
           </Badge>
           <h1 className="mt-4 text-4xl font-bold text-slate-900">
             Create Marketing Videos Completely Free

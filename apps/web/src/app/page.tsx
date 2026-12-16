@@ -14,7 +14,6 @@ import {
   Play,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   UserCheck,
   Video,
   Wand2,
@@ -78,7 +77,7 @@ export default function HomePage() {
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.12),transparent_60%)]" />
           <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center">
             <Badge variant="indigo" className="mb-6">
-              <Sparkles className="h-3.5 w-3.5" />
+              <Clapperboard className="h-3.5 w-3.5" />
               100% FREE AI MARKETING VIDEO PLATFORM — NO PAYMENT REQUIRED
             </Badge>
             <h1 className="mx-auto max-w-4xl text-4xl font-extrabold tracking-tight text-slate-900 sm:text-6xl leading-[1.08]">

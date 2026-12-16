@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Layers, Loader2, Play, RefreshCw, Save, Sparkles, Trash2 } from 'lucide-react';
+import { Layers, Loader2, PenLine, Play, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { ASPECT_RATIOS, VIDEO_STYLES, type AspectRatio, type VideoStyle } from '@hartitudeh/shared';
 import { JobStatusCard } from '@/components/job-status-card';
 import { Badge, Button, Card, Input, Select, Textarea } from '@/components/ui/primitives';
@@ -157,7 +157,7 @@ export default function ScriptToVideoPage() {
             className="flex-1 min-w-[240px]"
           />
           <Button type="button" variant="secondary" disabled={writingScript} onClick={handleAiWriteScript}>
-            {writingScript ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {writingScript ? <Loader2 className="h-4 w-4 animate-spin" /> : <PenLine className="h-4 w-4" />}
             AI Write Script
           </Button>
         </div>

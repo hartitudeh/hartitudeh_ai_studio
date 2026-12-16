@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import type { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { ensureUserProvisioned, getSupabaseAdmin, getSupabaseAnon, query } from '@hartitudeh/db';
+import { ensureUserProvisioned, getSupabaseAdmin, getSupabaseAnon, getSupabaseAnonKey, getSupabaseUrl, query } from '@hartitudeh/db';
 import { AppError, type UserRole } from '@hartitudeh/shared';
 
 export interface AuthenticatedUser {
@@ -17,8 +17,8 @@ export const AUTH_COOKIE_NAME = 'ht_access_token';
 export const REFRESH_COOKIE_NAME = 'ht_refresh_token';
 
 export function createUserSupabaseClient(accessToken: string) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = getSupabaseUrl();
+  const key = getSupabaseAnonKey();
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },

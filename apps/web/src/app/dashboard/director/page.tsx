@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Bot, Loader2, Play, RefreshCw, Send, Sparkles } from 'lucide-react';
+import { Bot, Clapperboard, Loader2, Play, RefreshCw, Send } from 'lucide-react';
 import {
   ASPECT_RATIOS,
   VIDEO_DURATION_OPTIONS,
@@ -201,7 +201,7 @@ export default function AiDirectorPage() {
           </div>
 
           <Button type="submit" disabled={planning}>
-            {planning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {planning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clapperboard className="h-4 w-4" />}
             Generate Production Plan &amp; Storyboard
           </Button>
         </form>

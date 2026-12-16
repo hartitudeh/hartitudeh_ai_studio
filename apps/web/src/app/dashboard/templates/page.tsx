@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LayoutTemplate, Sparkles } from 'lucide-react';
+import { ArrowRight, LayoutTemplate } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui/primitives';
 
 interface TemplateRow {
@@ -74,7 +74,7 @@ export default function TemplatesPage() {
               <p className="mt-2 text-sm text-slate-600">{t.description}</p>
             </div>
             <Button className="mt-6 w-full" variant="secondary" onClick={() => handleUseTemplate(t)}>
-              <Sparkles className="h-4 w-4" /> Use Template
+              Use Template <ArrowRight className="h-4 w-4" />
             </Button>
           </Card>
         ))}

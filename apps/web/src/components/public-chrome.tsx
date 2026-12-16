@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Film, Menu, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Film, Menu, X } from 'lucide-react';
 import { Button } from './ui/primitives';
 
 export function PublicNavbar() {
@@ -46,8 +46,8 @@ export function PublicNavbar() {
           </Link>
           <Link href="/register">
             <Button size="sm">
-              <Sparkles className="h-4 w-4" />
               Start Creating
+              <ArrowRight className="h-4 w-4" />
             </Button>
           </Link>
         </div>
