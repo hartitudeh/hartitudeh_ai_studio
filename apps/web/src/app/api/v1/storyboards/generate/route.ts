@@ -5,8 +5,6 @@ import { jsonError, jsonOk } from '@/lib/api-response';
 import { requireAuth } from '@/lib/auth';
 import { dispatchPaidGenerationJob } from '@/lib/job-orchestrator';
 
-export const maxDuration = 300;
-
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth(req);

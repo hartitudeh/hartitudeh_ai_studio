@@ -12,8 +12,42 @@ for (const fileName of ['.env', '.env.local']) {
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, '../../'),
+  outputFileTracingExcludes: {
+    '/**/*': [
+      '**/.next/cache/**/*',
+      '.next/cache/**/*',
+      'apps/web/.next/cache/**/*',
+      '../../apps/web/.next/cache/**/*',
+      '**/.git/**/*',
+      '**/storage/**/*',
+    ],
+  },
   outputFileTracingIncludes: {
-    '/api/**/*': [
+    '/api/v1/storyboards/generate': [
+      './node_modules/@ffmpeg-installer/**/*',
+      '../../node_modules/@ffmpeg-installer/**/*',
+    ],
+    '/api/v1/videos/**/*': [
+      './node_modules/@ffmpeg-installer/**/*',
+      '../../node_modules/@ffmpeg-installer/**/*',
+    ],
+    '/api/v1/director/generate': [
+      './node_modules/@ffmpeg-installer/**/*',
+      '../../node_modules/@ffmpeg-installer/**/*',
+    ],
+    '/api/v1/product-ads/generate': [
+      './node_modules/@ffmpeg-installer/**/*',
+      '../../node_modules/@ffmpeg-installer/**/*',
+    ],
+    '/api/v1/scenes/**/*': [
+      './node_modules/@ffmpeg-installer/**/*',
+      '../../node_modules/@ffmpeg-installer/**/*',
+    ],
+    '/api/v1/render': [
+      './node_modules/@ffmpeg-installer/**/*',
+      '../../node_modules/@ffmpeg-installer/**/*',
+    ],
+    '/api/v1/talking-photo/generate': [
       './node_modules/@ffmpeg-installer/**/*',
       '../../node_modules/@ffmpeg-installer/**/*',
     ],

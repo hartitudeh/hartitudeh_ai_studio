@@ -41,18 +41,16 @@ export function resolveFfmpegPath(): string {
   const binName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
   const platformKey = `${process.platform}-${process.arch}`;
 
-  // Static specifier lets Next.js / @vercel/nft trace @ffmpeg-installer/ffmpeg automatically
-  for (const baseUrl of [import.meta.url, path.join(process.cwd(), 'package.json')]) {
-    try {
-      const req = createRequire(baseUrl);
-      const mod = req('@ffmpeg-installer/ffmpeg') as { path?: string };
-      if (mod?.path && fsSync.existsSync(mod.path)) {
-        cachedFfmpegPath = ensureExecutableFfmpeg(mod.path);
-        return cachedFfmpegPath;
-      }
-    } catch {
-      // Try filesystem candidate scan below
+  // Static specifier lets Next.js / @vercel/nft trace @ffmpeg-installer/ffmpeg cleanly
+  try {
+    const req = createRequire(import.meta.url);
+    const mod = req('@ffmpeg-installer/ffmpeg') as { path?: string };
+    if (mod?.path && fsSync.existsSync(mod.path)) {
+      cachedFfmpegPath = ensureExecutableFfmpeg(mod.path);
+      return cachedFfmpegPath;
     }
+  } catch {
+    // Try filesystem candidate scan below
   }
 
   const startDirs = new Set<string>([

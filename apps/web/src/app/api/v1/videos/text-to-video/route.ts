@@ -6,8 +6,6 @@ import { requireAuth } from '@/lib/auth';
 import { dispatchPaidGenerationJob } from '@/lib/job-orchestrator';
 import { enforceRateLimit } from '@/lib/rate-limit';
 
-export const maxDuration = 300;
-
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth(req);
