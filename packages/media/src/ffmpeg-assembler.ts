@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { findMonorepoRoot } from './r2.ts';
+import { findMonorepoRoot, R2StorageService } from './r2.ts';
 
 let cachedFfmpegPath: string | null = null;
 
@@ -415,7 +415,27 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
       }
     }
 
-    const outputBuffer = await fs.readFile(finalPath);
+    let outputBuffer = await fs.readFile(finalPath);
+    const maxSafeBytes = 42 * 1024 * 1024;
+    if (R2StorageService.isSupabaseStorageEnabled() && outputBuffer.byteLength > maxSafeBytes) {
+      const compactPath = path.join(workDir, 'compact.mp4');
+      const targetVideoKbps = Math.max(350, Math.min(1100, Math.floor((maxSafeBytes * 8) / Math.max(1, totalDurationSeconds) / 1000) - 110));
+      await runFfmpeg([
+        '-y',
+        '-i', finalPath,
+        '-c:v', 'libx264',
+        '-preset', 'ultrafast',
+        '-b:v', `${targetVideoKbps}k`,
+        '-maxrate', `${Math.round(targetVideoKbps * 1.25)}k`,
+        '-bufsize', `${targetVideoKbps * 2}k`,
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-b:a', '96k',
+        '-movflags', '+faststart',
+        compactPath,
+      ]);
+      outputBuffer = await fs.readFile(compactPath);
+    }
 
     return {
       outputBuffer,
