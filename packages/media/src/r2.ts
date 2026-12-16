@@ -24,7 +24,6 @@ async function ensureSupabaseBucket(): Promise<NonNullable<ReturnType<typeof get
     if (!existing) {
       const { error } = await sb.storage.createBucket(SUPABASE_BUCKET, {
         public: true,
-        fileSizeLimit: 104857600, // 100 MB
       });
       if (error && !/already exists/i.test(error.message)) {
         throw new Error(`Failed to initialize Supabase storage bucket: ${error.message}`);
