@@ -25,7 +25,12 @@ export async function GET() {
     supabaseAuthConfigured: Boolean(getSupabaseUrl() && getSupabaseAnon()),
     supabaseAdminConfigured: Boolean(getSupabaseAdmin()),
     detectedEnvKeys: envNames,
-    storageConfigured: R2StorageService.isConfigured(),
+    storageMode: R2StorageService.isConfigured()
+      ? 'cloudflare_r2'
+      : R2StorageService.isSupabaseStorageEnabled()
+      ? 'supabase_storage'
+      : 'local_disk',
+    storageConfigured: R2StorageService.isConfigured() || R2StorageService.isSupabaseStorageEnabled(),
     providers: providerRegistry.getProviderConfigurationStatus(),
     timestamp: new Date().toISOString(),
   });

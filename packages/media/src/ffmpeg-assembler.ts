@@ -4,28 +4,94 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { findMonorepoRoot } from './r2.ts';
 
-export function resolveFfmpegPath(): string {
-  if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
-  const root = findMonorepoRoot();
+let cachedFfmpegPath: string | null = null;
+
+function ensureExecutableFfmpeg(binPath: string): string {
+  if (process.platform === 'win32' || !path.isAbsolute(binPath)) {
+    return binPath;
+  }
   try {
-    const req = createRequire(path.join(root, 'package.json'));
-    const mod = req('@ffmpeg-installer/ffmpeg') as { path?: string };
-    if (mod?.path && fsSync.existsSync(mod.path)) return mod.path;
+    fsSync.accessSync(binPath, fsSync.constants.X_OK);
+    return binPath;
   } catch {
-    // Fallback to monorepo root node_modules binary
+    const tmpBin = path.join(os.tmpdir(), 'hartitudeh-ffmpeg');
+    try {
+      if (!fsSync.existsSync(tmpBin)) {
+        fsSync.copyFileSync(binPath, tmpBin);
+      }
+      fsSync.chmodSync(tmpBin, 0o755);
+      return tmpBin;
+    } catch {
+      return binPath;
+    }
   }
-  const candidates = [
-    path.join(root, 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe'),
-    path.join(root, 'node_modules', '@ffmpeg-installer', 'linux-x64', 'ffmpeg'),
-    path.join(root, 'node_modules', '@ffmpeg-installer', 'darwin-arm64', 'ffmpeg'),
-    path.join(root, 'node_modules', '@ffmpeg-installer', 'darwin-x64', 'ffmpeg'),
-  ];
+}
+
+export function resolveFfmpegPath(): string {
+  if (process.env.FFMPEG_PATH && fsSync.existsSync(process.env.FFMPEG_PATH)) {
+    return ensureExecutableFfmpeg(process.env.FFMPEG_PATH);
+  }
+  if (cachedFfmpegPath && fsSync.existsSync(cachedFfmpegPath)) {
+    return cachedFfmpegPath;
+  }
+
+  const binName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const platformKey = `${process.platform}-${process.arch}`;
+
+  // Static specifier lets Next.js / @vercel/nft trace @ffmpeg-installer/ffmpeg automatically
+  for (const baseUrl of [import.meta.url, path.join(process.cwd(), 'package.json')]) {
+    try {
+      const req = createRequire(baseUrl);
+      const mod = req('@ffmpeg-installer/ffmpeg') as { path?: string };
+      if (mod?.path && fsSync.existsSync(mod.path)) {
+        cachedFfmpegPath = ensureExecutableFfmpeg(mod.path);
+        return cachedFfmpegPath;
+      }
+    } catch {
+      // Try filesystem candidate scan below
+    }
+  }
+
+  const startDirs = new Set<string>([
+    process.cwd(),
+    findMonorepoRoot(),
+    path.dirname(fileURLToPath(import.meta.url)),
+    '/var/task',
+    '/var/task/apps/web',
+  ]);
+
+  const candidates: string[] = [];
+  for (const start of startDirs) {
+    let cur = path.resolve(start);
+    for (let i = 0; i < 6; i++) {
+      candidates.push(
+        path.join(cur, 'node_modules', '@ffmpeg-installer', platformKey, binName),
+        path.join(cur, 'node_modules', '@ffmpeg-installer', 'linux-x64', 'ffmpeg'),
+        path.join(cur, 'node_modules', '@ffmpeg-installer', 'linux-arm64', 'ffmpeg'),
+        path.join(cur, 'node_modules', '@ffmpeg-installer', 'win32-x64', 'ffmpeg.exe'),
+        path.join(cur, 'node_modules', '@ffmpeg-installer', 'darwin-arm64', 'ffmpeg'),
+        path.join(cur, 'node_modules', '@ffmpeg-installer', 'darwin-x64', 'ffmpeg')
+      );
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  }
+
   for (const c of candidates) {
-    if (fsSync.existsSync(c)) return c;
+    if (fsSync.existsSync(c)) {
+      // Avoid matching wrong-OS binaries when cross-checking fallback list
+      if (c.endsWith('.exe') && process.platform !== 'win32') continue;
+      if (!c.endsWith('.exe') && process.platform === 'win32') continue;
+      cachedFfmpegPath = ensureExecutableFfmpeg(c);
+      return cachedFfmpegPath;
+    }
   }
-  return 'ffmpeg';
+
+  return process.env.FFMPEG_PATH || 'ffmpeg';
 }
 
 export interface SceneCompositionInput {
@@ -303,14 +369,19 @@ export async function assembleProjectVideoWithFfmpeg(options: AssembleVideoOptio
       await fs.writeFile(srtPath, srtContent, 'utf8');
       const captionedPath = path.join(workDir, 'captioned.mp4');
       const escapedSrt = srtPath.replace(/\\/g, '/').replace(/:/g, '\\:');
-      await runFfmpeg([
-        '-y',
-        '-i', finalPath,
-        '-vf', `subtitles='${escapedSrt}':force_style='FontName=Segoe UI,FontSize=15,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=22'`,
-        '-c:a', 'copy',
-        captionedPath,
-      ]);
-      finalPath = captionedPath;
+      try {
+        await runFfmpeg([
+          '-y',
+          '-i', finalPath,
+          '-vf', `subtitles='${escapedSrt}':force_style='FontName=DejaVu Sans,FontSize=15,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,MarginV=22'`,
+          '-c:a', 'copy',
+          captionedPath,
+        ]);
+        finalPath = captionedPath;
+      } catch (subErr) {
+        // Minimal Linux containers may omit libass/fontconfig; keep clean stitched video
+        console.warn('[ffmpeg-subtitles] Skipping burned captions:', subErr instanceof Error ? subErr.message : subErr);
+      }
     }
 
     const outputBuffer = await fs.readFile(finalPath);

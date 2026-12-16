@@ -22,9 +22,47 @@ export async function GET(
     const { key } = await params;
     const relKey = key.map(decodeURIComponent).join('/');
     const filePath = R2StorageService.getLocalFilePath(relKey);
-    const stat = await fs.stat(filePath);
     const contentType = guessContentType(filePath);
     const range = req.headers.get('range');
+
+    let stat: Awaited<ReturnType<typeof fs.stat>> | null = null;
+    try {
+      stat = await fs.stat(filePath);
+    } catch {
+      stat = null;
+    }
+
+    if (!stat) {
+      const cloudBuf = await R2StorageService.downloadBuffer(relKey);
+      if (!cloudBuf) {
+        return NextResponse.json({ error: 'Media file not found.' }, { status: 404 });
+      }
+      if (range) {
+        const match = range.match(/bytes=(\d+)-(\d*)/);
+        const start = match ? Number(match[1]) : 0;
+        const end = match && match[2] ? Math.min(cloudBuf.byteLength - 1, Number(match[2])) : cloudBuf.byteLength - 1;
+        const sliced = cloudBuf.subarray(start, end + 1);
+        return new NextResponse(new Uint8Array(sliced), {
+          status: 206,
+          headers: {
+            'Content-Range': `bytes ${start}-${end}/${cloudBuf.byteLength}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(sliced.byteLength),
+            'Content-Type': contentType,
+            'Cache-Control': 'private, max-age=3600',
+          },
+        });
+      }
+      return new NextResponse(new Uint8Array(cloudBuf), {
+        status: 200,
+        headers: {
+          'Content-Length': String(cloudBuf.byteLength),
+          'Accept-Ranges': 'bytes',
+          'Content-Type': contentType,
+          'Cache-Control': 'private, max-age=3600',
+        },
+      });
+    }
 
     if (range) {
       const match = range.match(/bytes=(\d+)-(\d*)/);

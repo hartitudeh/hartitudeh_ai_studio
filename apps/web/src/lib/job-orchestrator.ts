@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import {
   CreditLedgerService,
   createGenerationJob,
@@ -121,12 +122,18 @@ export async function dispatchPaidGenerationJob(params: {
     const allowInProcessFallback =
       process.env.DISABLE_IN_PROCESS_JOB_FALLBACK !== 'true' && isLocalRedis;
 
-    // When local Redis isn't running on localhost, dispatch asynchronously in-process using the real provider adapters
+    // When local Redis isn't running, keep serverless handler alive via Next.js after() to finish processing
     if (allowInProcessFallback) {
-      console.warn('[job-orchestrator] Local Redis unavailable; running real provider job asynchronously in-process.');
-      void processGenerationJob(queuePayload).catch((err) => {
-        console.error('[in-process-job-error]', err);
-      });
+      console.warn('[job-orchestrator] Redis unavailable; running job via Next.js after() / in-process.');
+      const runJob = () =>
+        processGenerationJob(queuePayload).catch((err) => {
+          console.error('[in-process-job-error]', err);
+        });
+      try {
+        after(runJob);
+      } catch {
+        void runJob();
+      }
       return { job, pricing };
     }
 

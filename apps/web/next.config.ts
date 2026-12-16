@@ -11,6 +11,13 @@ for (const fileName of ['.env', '.env.local']) {
 }
 
 const nextConfig: NextConfig = {
+  outputFileTracingRoot: path.join(__dirname, '../../'),
+  outputFileTracingIncludes: {
+    '/api/**/*': [
+      './node_modules/@ffmpeg-installer/**/*',
+      '../../node_modules/@ffmpeg-installer/**/*',
+    ],
+  },
   serverExternalPackages: [
     '@ffmpeg-installer/ffmpeg',
     'sharp',

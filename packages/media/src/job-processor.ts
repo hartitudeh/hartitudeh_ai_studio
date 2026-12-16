@@ -87,7 +87,7 @@ async function persistMediaAsset(params: {
     });
     r2Key = uploaded.key;
     publicUrl = uploaded.url;
-  } else if (params.remoteUrl && R2StorageService.isConfigured()) {
+  } else if (params.remoteUrl && (R2StorageService.isConfigured() || R2StorageService.isSupabaseStorageEnabled())) {
     const ingested = await R2StorageService.ingestRemoteUrl({
       remoteUrl: params.remoteUrl,
       key,

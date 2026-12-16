@@ -8,7 +8,32 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { getSupabaseAdmin } from '@hartitudeh/db';
 import { ProviderNotConfiguredError } from '@hartitudeh/shared';
+
+const SUPABASE_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'hartitudeh-media';
+let supabaseBucketReady = false;
+
+async function ensureSupabaseBucket(): Promise<NonNullable<ReturnType<typeof getSupabaseAdmin>>> {
+  const sb = getSupabaseAdmin();
+  if (!sb) {
+    throw new Error('Supabase Storage fallback requested but SUPABASE_SERVICE_ROLE_KEY is missing.');
+  }
+  if (!supabaseBucketReady) {
+    const { data: existing } = await sb.storage.getBucket(SUPABASE_BUCKET);
+    if (!existing) {
+      const { error } = await sb.storage.createBucket(SUPABASE_BUCKET, {
+        public: true,
+        fileSizeLimit: 104857600, // 100 MB
+      });
+      if (error && !/already exists/i.test(error.message)) {
+        throw new Error(`Failed to initialize Supabase storage bucket: ${error.message}`);
+      }
+    }
+    supabaseBucketReady = true;
+  }
+  return sb;
+}
 
 export function findMonorepoRoot(): string {
   let dir = process.cwd();
@@ -68,6 +93,14 @@ export const R2StorageService = {
     );
   },
 
+  isSupabaseStorageEnabled(): boolean {
+    return Boolean(
+      !this.isConfigured() &&
+        (process.env.VERCEL || process.env.USE_SUPABASE_STORAGE === 'true') &&
+        getSupabaseAdmin()
+    );
+  },
+
   buildObjectKey(userId: string, folder: string, fileName: string): string {
     const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
     return `users/${userId}/${folder}/${Date.now()}-${safeName}`;
@@ -88,6 +121,19 @@ export const R2StorageService = {
     contentType: string;
   }): Promise<{ key: string; url: string }> {
     if (!this.isConfigured()) {
+      if (this.isSupabaseStorageEnabled()) {
+        const sb = await ensureSupabaseBucket();
+        const { error } = await sb.storage.from(SUPABASE_BUCKET).upload(params.key, params.body, {
+          contentType: params.contentType,
+          upsert: true,
+        });
+        if (error) {
+          throw new Error(`Supabase storage upload failed: ${error.message}`);
+        }
+        const { data } = sb.storage.from(SUPABASE_BUCKET).getPublicUrl(params.key);
+        return { key: params.key, url: data.publicUrl };
+      }
+
       const dest = this.getLocalFilePath(params.key);
       await fs.mkdir(path.dirname(dest), { recursive: true });
       await fs.writeFile(dest, params.body);
@@ -106,6 +152,19 @@ export const R2StorageService = {
     );
     const url = await this.getSignedReadUrl(params.key);
     return { key: params.key, url };
+  },
+
+  async downloadBuffer(key: string): Promise<Buffer | null> {
+    if (this.isSupabaseStorageEnabled() || getSupabaseAdmin()) {
+      const sb = getSupabaseAdmin();
+      if (sb) {
+        const { data, error } = await sb.storage.from(SUPABASE_BUCKET).download(key);
+        if (!error && data) {
+          return Buffer.from(await data.arrayBuffer());
+        }
+      }
+    }
+    return null;
   },
 
   async ingestRemoteUrl(params: {
@@ -134,6 +193,13 @@ export const R2StorageService = {
 
   async getSignedReadUrl(key: string, expiresInSeconds?: number): Promise<string> {
     if (!this.isConfigured()) {
+      if (this.isSupabaseStorageEnabled()) {
+        const sb = getSupabaseAdmin();
+        if (sb) {
+          const { data } = sb.storage.from(SUPABASE_BUCKET).getPublicUrl(key);
+          return data.publicUrl;
+        }
+      }
       const urlPath = key.split('/').map(encodeURIComponent).join('/');
       return `/api/v1/media/files/${urlPath}`;
     }
@@ -158,6 +224,12 @@ export const R2StorageService = {
 
   async deleteObject(key: string): Promise<void> {
     if (!this.isConfigured()) {
+      if (this.isSupabaseStorageEnabled()) {
+        const sb = getSupabaseAdmin();
+        if (sb) {
+          await sb.storage.from(SUPABASE_BUCKET).remove([key]).catch(() => undefined);
+        }
+      }
       const dest = this.getLocalFilePath(key);
       await fs.rm(dest, { force: true }).catch(() => undefined);
       return;
